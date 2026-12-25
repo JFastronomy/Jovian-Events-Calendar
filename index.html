@@ -56,7 +56,7 @@ main{padding:14px 16px 32px}
 <button id="next" type="button" aria-label="Next month">Next ›</button>
 <div class="moons" id="moons"></div>
 </div>
-<p class="legend"><b>SoT</b> start of transit across Jupiter's disk · <b>EoT</b> end of transit · <b>SoC</b> start of occultation behind Jupiter · <b>EoC</b> end of occultation · <b>SoE</b> start of eclipse by Jupiter's shadow · <b>EoE</b> end of eclipse. A moon's “shadow SoT/EoT” is its shadow crossing the disk.</p>
+<p class="legend"><b>SoT</b> start of transit across Jupiter's disk · <b>EoT</b> end of transit · <b>SoC</b> start of occultation behind Jupiter · <b>EoC</b> end of occultation · <b>SoE</b> start of eclipse by Jupiter's shadow · <b>EoE</b> end of eclipse. A moon's “shadow SoT/EoT” is its shadow crossing the disk. <b>**</b> multiple transit: another moon or another moon's shadow is also on Jupiter's disk at that time.</p>
 </div></header>
 <main><div class="wrap">
 <div class="grid" id="grid"></div>
@@ -68,6 +68,27 @@ main{padding:14px 16px 32px}
 {
 const D = JSON.parse(document.getElementById('data').textContent);
 const T0 = Date.parse(D.start);
+// ** = the event happens while another moon or another moon's shadow is on Jupiter's disk
+const MARK = new Set();
+{
+  const iv = [], open = {};
+  D.events.forEach(([t, s, k], i) => {
+    if (k !== 2 && k !== 3 && k !== 6 && k !== 7) return;
+    const body = k < 4, key = s + (body ? 'T' : 'S');
+    if (k === 2 || k === 6) open[key] = [t, i];
+    else if (open[key]) { iv.push([open[key][0], t, s, body, open[key][1], i]); delete open[key]; }
+  });
+  for (let a = 0; a < iv.length; a++) for (let b = a + 1; b < iv.length; b++) {
+    const x = iv[a], y = iv[b];
+    if (x[2] === y[2] || !(x[0] < y[1] && y[0] < x[1])) continue;
+    // a start or end line gets ** only when a different moon or its shadow is on the disk at that moment
+    for (const [p, q] of [[x, y], [y, x]]) {
+      if (q[0] <= p[0] && q[1] > p[0]) MARK.add(p[4]);
+      if (q[0] < p[1] && q[1] >= p[1]) MARK.add(p[5]);
+    }
+  }
+}
+
 const MOONS = ['Io','Europa','Ganymede','Callisto'];
 const KIND = [['','SoC'],['','EoC'],['','SoT'],['','EoT'],['','SoE'],['','EoE'],["'s shadow",'SoT'],["'s shadow",'EoT']];
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -107,7 +128,7 @@ function buildPdf(jsPDF, m, off, show) {
   doc.text("Jupiter's Moons (sources: projectpluto.com 2026 tables, extended with Claude)", W/2, mg + 26, {align: 'center'});
   doc.setTextColor(194, 65, 12); doc.text(`Date and time (${offName(off)}) the GRS crosses Jupiter's central meridian (GRS ${(96.3 + 16 * (yr(m) - 2027)).toFixed(1)}\u00b0 System II on ${yr(m)} Jan 1, +16\u00b0/yr)`, W/2, mg + 35, {align: 'center'});
   doc.setTextColor(0); doc.setFontSize(6.5);
-  doc.text("SoT/EoT = start/end of transit across Jupiter's disk; SoC/EoC = start/end of occultation behind Jupiter's disk; SoE/EoE = start/end of eclipse by Jupiter's shadow", W/2, mg + 44, {align: 'center'});
+  doc.text("SoT/EoT = start/end of transit across Jupiter's disk; SoC/EoC = start/end of occultation behind Jupiter's disk; SoE/EoE = start/end of eclipse by Jupiter's shadow; ** = another moon or another moon's shadow also on the disk at that time", W/2, mg + 44, {align: 'center'});
   const top = mg + 50;
   doc.setFillColor(0); doc.rect(mg, top, W - 2*mg, 12, 'F');
   doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
@@ -145,10 +166,10 @@ function loadJsPDF() {
 
 function monthCells(m, off, show) {
   const byDay = {}, grsDay = {};
-  for (const [t,s,k] of D.events) {
-    if (!show[s-1]) continue;
-    (byDay[dayKey(t, off)] ||= []).push(hhmm(t, off) + ', ' + MOONS[s-1] + KIND[k][0] + ' ' + KIND[k][1]);
-  }
+  D.events.forEach(([t,s,k], i) => {
+    if (!show[s-1]) return;
+    (byDay[dayKey(t, off)] ||= []).push(hhmm(t, off) + ', ' + MOONS[s-1] + KIND[k][0] + ' ' + KIND[k][1] + (MARK.has(i) ? ' **' : ''));
+  });
   if (show[4]) for (const t of D.grs) (grsDay[dayKey(t, off)] ||= []).push(hhmm(t, off));
   const first = new Date(Date.UTC(yr(m), m % 12, 1)).getUTCDay();
   const n = new Date(Date.UTC(yr(m), m % 12 + 1, 0)).getUTCDate();
